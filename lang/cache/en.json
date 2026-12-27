@@ -1,0 +1,6 @@
+{
+  "field.cache_dir": "Cache folder",
+  "hint.cache_dir": "Temporary files and error.log. Empty = cache/ in the app folder. Existing files are not moved.",
+  "hint.userdata_dir": "Holds config.json. Empty = the folder of your user account. Existing files are not moved.",
+  "msg.scanning_repo": "Scanning {percent}% ({n}/{count}): {name}"
+}

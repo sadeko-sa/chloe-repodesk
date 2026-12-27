@@ -1,0 +1,2 @@
+# Python 3.8+ with Tkinter, and git 2.41+ on the PATH.
+chloe_ui

@@ -1,0 +1,6 @@
+{
+  "field.cache_dir": "キャッシュフォルダー",
+  "hint.cache_dir": "一時ファイルと error.log の保存先。空欄 = アプリフォルダー内の cache/。既存のファイルは移動されません。",
+  "hint.userdata_dir": "config.json の保存先。空欄 = ユーザーアカウントのフォルダー。既存のファイルは移動されません。",
+  "msg.scanning_repo": "スキャン中 {percent}% ({n}/{count}): {name}"
+}
