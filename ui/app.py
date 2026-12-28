@@ -5,8 +5,8 @@ import queue
 import subprocess
 import sys
 import threading
-import time
 import tkinter as tk
+import time
 import traceback
 import urllib.parse
 import webbrowser
@@ -18,7 +18,7 @@ from tkinterdnd2 import DND_FILES, TkinterDnD
 from chloe_ui import (apply_theme, hotkey, list_languages, list_themes, resolve_color, resolve_theme, set_icon,
 					  set_language, set_theme, t)
 import appcloud
-from engine import APP_NAME, VERSION, repos, userdata
+from engine import APP_NAME, VERSION, cache, repos, userdata
 from engine.action import DEFAULT_HOTKEYS
 from engine.config import save_config
 from ui.common import ASSET_DIR, IS_MAC, IS_WIN, open_path, write_error_log
@@ -58,6 +58,7 @@ class App:
 		self.root = TkinterDnD.Tk()
 		self.root.attributes("-alpha", 0.0)           # hidden until loaded, see _restore_window()
 		self.root.report_callback_exception = self._callback_error
+		self.scanned, self.summary, self.shown = 0, "", ""
 		set_theme(cfg["theme"])
 		apply_theme(self.root)
 		set_icon(self.root, ASSET_DIR)
@@ -482,7 +483,8 @@ class App:
 		Scan the input folders again.
 		@param errors messages to show after the scan
 		"""
-		folders, dest = list(self.cfg["input"]), self.cfg["backup"]
+		cfg = dict(self.cfg, input=list(self.cfg["input"]))    # the settings of this scan
+		folders, dest = cfg["input"], cfg["backup"]
 		full, cloud = self.cfg["backup_git"], self.cfg["cloud"]
 
 		def job(say):
@@ -494,6 +496,8 @@ class App:
 			for i, repo in enumerate(paths):
 				say(("status", t("msg.scanning_repo", percent=i * 100 // len(paths), n=i + 1, count=len(paths), name=os.path.basename(repo))))
 				rows.append(repos.state(repo, dest, full, cloud))
+			self.scanned = time.time()
+			cache.save_rows(cfg, rows, self.scanned)
 			say(("rows", rows))
 			say(("errors", list(errors)))
 		self._work(job)
@@ -515,7 +519,35 @@ class App:
 				r["changed"] or "", r["since"], r["tag"], when, r["error"] or r["path"]))
 		self.tree.selection_set([p for p in selected if self.tree.exists(p)])
 		due = sum(r["backup"] != "ok" for r in rows)
-		self.status.set(t("msg.summary", count=len(rows), due=due) if self.cfg["input"] else t("msg.no_input"))
+		self.summary = t("msg.summary", count=len(rows), due=due) if self.cfg["input"] else ""
+		self.shown = self.summary or t("msg.no_input")
+		self.status.set(self.shown)
+		self._age()
+
+	def _age(self):
+		"""
+		Add how long ago the scan was to the summary, unless another message replaced it.
+		"""
+		if not self.summary or self.status.get() != self.shown:
+			return
+		minutes = int(max(0, time.time() - self.scanned) // 60)
+		if minutes < 1:
+			ago = t("ago.now")
+		elif minutes < 60:
+			ago = t("ago.minutes", n=minutes)
+		elif minutes < 1440:
+			ago = t("ago.hours", n=minutes // 60)
+		else:
+			ago = t("ago.days", n=minutes // 1440)
+		self.shown = "%s - %s" % (self.summary, t("msg.scanned", ago=ago))
+		self.status.set(self.shown)
+
+	def _tick(self):
+		"""
+		Keep the scan age current.
+		"""
+		self._age()
+		self.root.after(30000, self._tick)
 
 	def _icon(self, path):
 		"""
@@ -756,7 +788,13 @@ class App:
 
 	def run(self):
 		"""
-		Scan and run the window until it is closed.
+		Show the last scan, or scan if there is none, and run the window until it is closed.
 		"""
-		self.refresh()
+		saved = cache.load_rows(self.cfg)
+		if saved:
+			rows, self.scanned = saved
+			self._show(rows)
+		else:
+			self.refresh()
+		self._tick()
 		self.root.mainloop()
