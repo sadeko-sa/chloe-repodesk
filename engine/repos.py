@@ -112,6 +112,54 @@ def icon(repo, size=0):
 	return ""
 
 
+def zip_files(repo, archive):
+	"""
+	The files of a zip of changed files. A top folder that wraps everything (project name) is left out.
+
+	@param repo repository folder
+	@param archive zip file
+	@return list of (name in the zip, path in the repository)
+	@raise OSError, RuntimeError, ValueError  if the zip is damaged or a path leaves the repository or enters .git
+	"""
+	with zipfile.ZipFile(archive) as z:
+		bad = z.testzip()
+		if bad:
+			raise ValueError("damaged: " + bad)
+		names = [n for n in z.namelist() if not n.endswith(("/", "\\")) and not n.startswith("__MACOSX/")]
+	pairs = [(n, n.replace("\\", "/")) for n in names]
+	tops = {p.split("/")[0] for _n, p in pairs}
+	if len(tops) == 1 and all("/" in p for _n, p in pairs):
+		top = tops.pop()
+		inner = [(n, p[len(top) + 1:]) for n, p in pairs]
+		if not os.path.isdir(os.path.join(repo, top)) and (
+				top == os.path.basename(repo) or any(os.path.isfile(os.path.join(repo, p)) for _n, p in inner)):
+			pairs = inner
+	root = os.path.join(os.path.realpath(repo), "")
+	for name, path in pairs:
+		parts = [part.rstrip(". ").lower() for part in path.split("/")]
+		if (os.path.isabs(path) or ":" in path or ".." in path.split("/") or ".git" in parts or "git~1" in parts
+				or not os.path.realpath(os.path.join(root, path)).startswith(root)):
+			raise ValueError("unsafe path: " + name)
+	return pairs
+
+
+def apply_zip(repo, archive, pairs):
+	"""
+	Write the files of a zip into a repository, replacing existing ones.
+
+	@param repo repository folder
+	@param archive zip file
+	@param pairs result of zip_files()
+	@raise OSError, RuntimeError
+	"""
+	with zipfile.ZipFile(archive) as z:
+		for name, path in pairs:
+			full = os.path.join(repo, path)
+			os.makedirs(os.path.dirname(full), exist_ok=True)
+			with z.open(name) as source, open(full, "wb") as out:
+				shutil.copyfileobj(source, out)
+
+
 def backup_size(paths, dest, as_zip=False):
 	"""@return the size of the backups of the repositories (of the zip if `as_zip`) as readable text"""
 	if as_zip:

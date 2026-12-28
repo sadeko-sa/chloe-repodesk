@@ -10,7 +10,10 @@ import tkinter as tk
 import traceback
 import urllib.parse
 import webbrowser
+import zipfile
 from tkinter import filedialog, messagebox, ttk
+
+from tkinterdnd2 import DND_FILES, TkinterDnD
 
 from chloe_ui import (apply_theme, hotkey, list_languages, list_themes, resolve_color, resolve_theme, set_icon,
 					  set_language, set_theme, t)
@@ -52,7 +55,7 @@ class App:
 		"""
 		self.cfg = cfg
 		set_language(cfg["language"])
-		self.root = tk.Tk()
+		self.root = TkinterDnD.Tk()
 		self.root.attributes("-alpha", 0.0)           # hidden until loaded, see _restore_window()
 		self.root.report_callback_exception = self._callback_error
 		set_theme(cfg["theme"])
@@ -78,6 +81,8 @@ class App:
 		self._menus()
 		self._bind_hotkeys()
 		self._restore_window()
+		self.root.drop_target_register(DND_FILES)    # covers the widgets inside too
+		self.root.dnd_bind("<<Drop>>", self._drop)
 
 	def _build(self):
 		"""
@@ -621,6 +626,48 @@ class App:
 		if folder and folder not in self.cfg["input"]:
 			self.cfg["input"].append(folder)
 			self._save()
+			self.refresh()
+
+	def _drop(self, event):
+		"""
+		Apply dropped zips after the drag has ended, so that the source program does not wait for the dialog.
+		@param event drop event with the file names
+		@return the drop action
+		"""
+		archives = [f for f in self.root.tk.splitlist(event.data) if f.lower().endswith(".zip")]
+		if archives:
+			self.root.after_idle(self.apply_zips, archives)
+		return event.action
+
+	def apply_zips(self, archives):
+		"""
+		Overwrite files of the selected repository with the files of each zip, after asking.
+		@param archives zip files
+		"""
+		if self.busy:
+			return
+		selected = self.tree.selection()
+		if len(selected) != 1:
+			messagebox.showerror(t("dlg.error"), t("msg.zip_select"), parent=self.root)
+			return
+		repo, applied = selected[0], False
+		name = os.path.basename(repo)
+		for archive in archives:
+			zip_name = os.path.basename(archive)
+			try:
+				pairs = repos.zip_files(repo, archive)
+				shown = "\n".join(path for _n, path in pairs[:15]) + ("\n..." if len(pairs) > 15 else "")
+				if not pairs or not messagebox.askyesno(APP_NAME, t(
+						"msg.zip_apply", name=name, zip=zip_name, count=len(pairs), list=shown), parent=self.root):
+					continue
+				applied = True
+				repos.apply_zip(repo, archive, pairs)
+				self.log_line("info", "%s: %s" % (name, t("msg.zip_applied", count=len(pairs), zip=zip_name)), repo=repo)
+			except (OSError, RuntimeError, ValueError, zipfile.BadZipFile) as exc:
+				write_error_log(traceback.format_exc())
+				self.log_line("error", "%s: %s" % (zip_name, exc))
+				messagebox.showerror(t("dlg.error"), "%s: %s" % (zip_name, exc), parent=self.root)
+		if applied:
 			self.refresh()
 
 	def launch(self, command):
