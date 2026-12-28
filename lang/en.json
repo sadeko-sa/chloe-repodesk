@@ -102,6 +102,7 @@
   "msg.no_input": "Add a folder to start (Ctrl+O)",
   "msg.done": "Backup done: {count} repositories, {size}",
   "msg.failed": "Backup failed: {count} errors",
+  "msg.backup_start": "Backing up {count} repositories",
   "msg.backup": "Backing up {n}/{count}: {name}",
   "field.input": "Input folders",
   "field.backup": "Backup folder",

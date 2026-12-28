@@ -282,7 +282,7 @@ def backup(repo, dest, full=False, cloud=""):
 		_write_stamp(stamp, dict(data, cloud=cloud))
 
 
-def backup_zip(paths, dest, full=False, cloud="", say=None):
+def backup_zip(paths, dest, full=False, cloud="", say=None, done=None):
 	"""
 	Back up the repositories and pack their backup folders into one ALL_ZIP in `dest`. The old zip is kept if
 	any repository fails. Only the zip goes to the cloud.
@@ -292,6 +292,7 @@ def backup_zip(paths, dest, full=False, cloud="", say=None):
 	@param full True to include .git
 	@param cloud cloud folder or "service:path", "" if none
 	@param say called with (number, repository folder) before each backup
+	@param done called with (number, repository folder) after each successful backup
 	@return list of error messages, empty if the zip was written
 	@raise OSError, RuntimeError  if the zip cannot be written or copied
 	"""
@@ -303,6 +304,9 @@ def backup_zip(paths, dest, full=False, cloud="", say=None):
 			backup(repo, dest, full)
 		except (OSError, RuntimeError) as exc:
 			errors.append("%s: %s" % (repo, exc))
+		else:
+			if done:
+				done(i, repo)
 	if errors:
 		return errors
 	dest = os.path.abspath(dest)

@@ -102,6 +102,7 @@
   "msg.no_input": "フォルダーを追加してください (Ctrl+O)",
   "msg.done": "バックアップ完了: {count} 件、{size}",
   "msg.failed": "バックアップ失敗: エラー {count} 件",
+  "msg.backup_start": "{count} 件をバックアップします",
   "msg.backup": "バックアップ中 {n}/{count}: {name}",
   "field.input": "入力フォルダー",
   "field.backup": "バックアップ先",

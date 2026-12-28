@@ -8,6 +8,8 @@ import threading
 import time
 import tkinter as tk
 import traceback
+import urllib.parse
+import webbrowser
 from tkinter import filedialog, messagebox, ttk
 
 from chloe_ui import (apply_theme, hotkey, list_languages, list_themes, resolve_color, resolve_theme, set_icon,
@@ -23,6 +25,22 @@ from ui.dialog import AboutDialog
 COLUMNS = (("changed", 90), ("since", 90), ("tag", 90), ("time", 140), ("path", 300))
 
 
+def cloud_link(cloud, name):
+	"""
+	@param cloud cloud folder or "service:path"
+	@param name uploaded ZIP or repository folder
+	@return (what a click opens, text of the link); a web search for `name` in Dropbox or Google Drive
+	"""
+	if appcloud.is_remote(cloud):
+		service, path = cloud.split(":", 1)
+		web = {"dropbox": "https://www.dropbox.com/search/personal?query=", "gdrive": "https://drive.google.com/drive/search?q="}
+		return web[service] + urllib.parse.quote(name), "%s:%s/%s" % (service, path.rstrip("/"), name)
+	folder = os.path.abspath(os.path.expanduser(cloud))
+	if not name.endswith(".zip"):
+		folder = os.path.join(folder, name)
+	return folder, folder
+
+
 class App:
 	"""
 	The main window.
@@ -35,6 +53,7 @@ class App:
 		self.cfg = cfg
 		set_language(cfg["language"])
 		self.root = tk.Tk()
+		self.root.attributes("-alpha", 0.0)           # hidden until loaded, see _restore_window()
 		self.root.report_callback_exception = self._callback_error
 		set_theme(cfg["theme"])
 		apply_theme(self.root)
@@ -67,7 +86,6 @@ class App:
 		root = self.root
 		root.title(t("app.title", version=VERSION))
 		root.minsize(640, 360)
-		root.geometry(self.cfg["geometry"])
 		root.protocol("WM_DELETE_WINDOW", self.quit)
 		bar = ttk.Frame(root)
 		bar.pack(side="bottom", fill="x", padx=8, pady=(4, 8))
@@ -76,15 +94,16 @@ class App:
 		self.git_var = tk.BooleanVar(value=self.cfg["backup_git"])
 		ttk.Checkbutton(bar, text=t("field.backup_git"), variable=self.git_var,
 						command=self.toggle_git).pack(side="right", padx=(4, 8))
-		bar.update_idletasks()	# the window must not get too narrow for this row
-		root.minsize(max(640, bar.winfo_reqwidth() + 16), 360)
+		# the window must not get too narrow for this row: buttons, their gaps and the padding of the bar.
+		buttons = bar.winfo_children()              # without the status text added below
+		root.after_idle(lambda: root.minsize(max(640, sum(w.winfo_reqwidth() for w in buttons) + 5 * 4 + 12 + 16), 360))
 		ttk.Label(bar, textvariable=self.status, anchor="w").pack(side="left", fill="x", expand=True)
 		outer = ttk.PanedWindow(root, orient="vertical")        # repositories above, log below
 		outer.pack(fill="both", expand=True, padx=8, pady=(8, 4))
 		panes = ttk.PanedWindow(outer, orient="horizontal")
 		self.outer, self.panes = outer, panes
 		outer.add(panes, weight=3)
-		outer.add(self._log_view(outer), weight=1)
+		outer.add(self._log_view(outer), weight=0)    # resizing the window keeps the log height
 		box, side = ttk.Frame(panes), ttk.Frame(panes, padding=(8, 0, 0, 0), width=300)
 		panes.add(box, weight=1)
 		panes.add(side, weight=0)
@@ -142,16 +161,59 @@ class App:
 		self.log.tag_configure("error", foreground=resolve_color(frame, "viewer", "error_text") or "#f85149")
 		return frame
 
-	def log_line(self, level, text):
+	def log_line(self, level, text, link="", label="", repo=""):
 		"""
 		Append a line to the log.
 		@param level "info" or "error"
 		@param text line without the time
+		@param link folder or web address that follows the text and opens on a click
+		@param label shown instead of `link`
+		@param repo repository whose name starts `text`; a click on the name selects it in the list
 		"""
 		self.log.configure(state="normal")
-		self.log.insert("end", "%s  %s\n" % (time.strftime("%H:%M:%S"), text), level if level == "error" else "")
+		self.log.insert("end", time.strftime("%H:%M:%S") + "  ")
+		if repo:
+			name = os.path.basename(repo)
+			self._insert_link(name, lambda: self._select_repo(repo))
+			text = text[len(name):]
+		self.log.insert("end", text, level if level == "error" else "")
+		if link:
+			self._insert_link(label or link, lambda: self._open_link(link))
+		self.log.insert("end", "\n")
 		self.log.see("end")
 		self.log.configure(state="disabled")
+
+	def _insert_link(self, text, command):
+		"""
+		@param text clickable text added at the end of the log
+		@param command called on a click
+		"""
+		tag = "link%d" % len(self.log.tag_names())        # no spaces: Tk would split the name
+		self.log.tag_configure(tag, underline=True, foreground="#3b8eea")
+		self.log.tag_bind(tag, "<Button-1>", lambda e: command())
+		self.log.tag_bind(tag, "<Enter>", lambda e: self.log.configure(cursor="hand2"))
+		self.log.tag_bind(tag, "<Leave>", lambda e: self.log.configure(cursor=""))
+		self.log.insert("end", text, tag)
+
+	def _select_repo(self, path):
+		"""
+		@param path repository clicked in the log
+		"""
+		if self.tree.exists(path):
+			self.tree.selection_set(path)
+			self.tree.focus(path)
+			self.tree.see(path)
+
+	def _open_link(self, link):
+		"""
+		@param link folder or web address clicked in the log
+		"""
+		if link.startswith("https://"):
+			opened = webbrowser.open(link)
+		else:
+			opened = os.path.isdir(link) and open_path(link)
+		if not opened:
+			self.log_line("error", "Cannot open " + link)
 
 	def _zoomed(self):
 		"""
@@ -166,6 +228,7 @@ class App:
 		"""
 		Restore the column widths, the maximized state and then the splitters, which need the final window size.
 		"""
+		self.root.geometry(self.cfg["geometry"])      # after the menu and the button row, which change the size
 		for column, width in self.cfg["column_width"].items():
 			if column in ["#0"] + [c for c, _w in COLUMNS] and type(width) is int and width > 0:
 				self.tree.column(column, width=width)
@@ -175,13 +238,19 @@ class App:
 			except tk.TclError:
 				pass                                    # the window manager cannot do it
 
-		def split():
-			self.root.update_idletasks()
-			for pane, key in ((self.outer, "split_v"), (self.panes, "split_h")):
-				if self.cfg[key] > 0:
-					pane.sashpos(0, self.cfg[key])
-					self.root.update_idletasks()
-		self.root.after(300, split)
+		def show():
+			self.root.update()                          # the window has its final size now
+			if self.cfg["split_h"] > 0:
+				self.panes.sashpos(0, self.cfg["split_h"])
+			height = self.cfg["log_height"]
+			if height > 0 and self.outer.winfo_height() > height:
+				self.outer.sashpos(0, self.outer.winfo_height() - height)
+			self.root.update()                          # paint while still hidden
+			self.root.attributes("-alpha", 1.0)
+		def loaded(_event):
+			self.outer.unbind("<Map>")
+			self.root.after_idle(show)
+		self.outer.bind("<Map>", loaded)            # the splitters have a size only from here on
 
 	def toggle_git(self):
 		"""
@@ -479,12 +548,23 @@ class App:
 			Back up one repository after another, collecting the errors.
 			"""
 			def progress(i, path):
-				say(("status", t("msg.backup", n=i, count=len(paths), name=os.path.basename(path))))
-			if cloud:
-				say(("log", ("info", "Cloud: " + cloud)))
+				text = t("msg.backup", n=i, count=len(paths), name=os.path.basename(path))
+				say(("status", text))
+			def saved(i, path):
+				"""
+				Log one finished repository.
+				"""
+				line = "%s: %s" % (os.path.basename(path), repos.backup_size([path], dest))
+				if not as_zip:
+					say(("log", ("info", line + " -> ", repos.target(path, os.path.abspath(dest)), "", path)))
+					return
+				say(("log", ("info", line, "", "", path)))
+				if i == len(paths):
+					say(("log", ("info", "Writing " + repos.ALL_ZIP + ("" if not cloud else " and uploading it"))))
+			say(("log", ("info", t("msg.backup_start", count=len(paths)))))
 			if as_zip:
 				try:
-					errors.extend(repos.backup_zip(paths, dest, full, cloud, progress))
+					errors.extend(repos.backup_zip(paths, dest, full, cloud, progress, saved))
 				except (OSError, RuntimeError) as exc:
 					errors.append(str(exc))
 				finish(say)
@@ -493,6 +573,7 @@ class App:
 				progress(i, path)
 				try:
 					repos.backup(path, dest, full, cloud)
+					saved(i, path)
 				except (OSError, RuntimeError) as exc:
 					errors.append("%s: %s" % (path, exc))
 			finish(say)
@@ -508,17 +589,17 @@ class App:
 				say(("log", ("error", t("msg.failed", count=len(errors)))))
 				return
 			full_dest = os.path.abspath(dest)
-			for path in paths:
-				folder = repos.target(path, full_dest)
-				say(("log", ("info", "%s: %s -> %s" % (os.path.basename(path), repos.backup_size([path], dest), folder))))
-				if cloud and not as_zip:
-					say(("log", ("info", "%s: -> %s/%s" % (os.path.basename(path), cloud.rstrip("/\\"), os.path.basename(folder)))))
+			done = t("msg.done", count=len(paths), size=repos.backup_size(paths, dest, as_zip))
 			if as_zip:
-				say(("log", ("info", "%s: %s -> %s" % (repos.ALL_ZIP, repos.backup_size(paths, dest, True),
-													 os.path.join(full_dest, repos.ALL_ZIP)))))
-				if cloud:
-					say(("log", ("info", "%s: -> %s/%s" % (repos.ALL_ZIP, cloud.rstrip("/\\"), repos.ALL_ZIP))))
-			say(("log", ("info", t("msg.done", count=len(paths), size=repos.backup_size(paths, dest, as_zip)))))
+				say(("log", ("info", done)))
+				say(("log", ("info", "%s: %s" % (repos.ALL_ZIP, repos.backup_size(paths, dest, True)))))
+				say(("log", ("info", "Backed up to ", full_dest)))
+			else:
+				say(("log", ("info", done + " -> ", full_dest)))
+			if cloud:
+				names = [repos.ALL_ZIP] if as_zip else [os.path.basename(repos.target(p, full_dest)) for p in paths]
+				for name in names:
+					say(("log", ("info", "Cloud: ",) + cloud_link(cloud, name)))
 		self._work(job)
 		self._after_backup(errors)
 
@@ -619,7 +700,9 @@ class App:
 		self.cfg["zoomed"] = self._zoomed()
 		if not self.cfg["zoomed"]:                      # keep the size to go back to
 			self.cfg["geometry"] = self.root.geometry()
-		self.cfg["split_v"], self.cfg["split_h"] = self.outer.sashpos(0), self.panes.sashpos(0)
+		self.cfg["split_h"] = self.panes.sashpos(0)
+		if self.outer.winfo_height() > 1:
+			self.cfg["log_height"] = self.outer.winfo_height() - self.outer.sashpos(0)
 		self.cfg["column_width"] = {c: self.tree.column(c, "width") for c in ["#0"] + [c for c, _w in COLUMNS]}
 		self._save()
 		self.root.destroy()
