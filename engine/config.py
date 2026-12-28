@@ -7,14 +7,17 @@ from chloe_ui import hotkey
 from . import userdata
 from .action import DEFAULT_HOTKEYS
 
-DEFAULTS = {"language": "", "theme": "", "geometry": "1180x520", "hotkey": {}, "settings_tab": 0, "icon_size": 32,
-			"input": [], "backup": "", "chloe_git": ""}
+DEFAULTS = {"language": "", "theme": "", "geometry": "1180x520", "zoomed": False, "split_h": 0, "split_v": 0,
+			"column_width": {}, "hotkey": {}, "settings_tab": 0, "icon_size": 32,
+			"input": [], "backup": "", "chloe_git": "",
+			"backup_git": False, "cloud": ""}
 
 
 ICON_SIZES = (16, 24, 32, 48, 64, 128, 256)
 
 
 def config_path():
+	"""@return path of config.json"""
 	return os.path.join(userdata.userdata_dir(), "config.json")
 
 
@@ -37,7 +40,10 @@ def load_config():
 
 
 def save_config(cfg):
-	"""@raise OSError"""
+	"""
+	@param cfg settings
+	@raise OSError
+	"""
 	path = config_path()
 	os.makedirs(os.path.dirname(path), exist_ok=True)
 	with open(path + ".tmp", "w", encoding="utf-8") as f:

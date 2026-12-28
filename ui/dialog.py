@@ -36,6 +36,9 @@ class AboutDialog(Dialog):
 	"""The About window of the Help menu."""
 
 	def __init__(self, app):
+		"""
+		Build the dialog.
+		"""
 		super().__init__(app.root, "dlg.about")
 		frm = ttk.Frame(self, padding=14)
 		frm.pack(fill="both", expand=True)
@@ -51,6 +54,9 @@ class SettingsDialog(Dialog):
 	"""Settings with the tabs General, Hotkey, Appearance, Language and About. OK saves, Cancel drops changes."""
 
 	def __init__(self, app):
+		"""
+		Build the dialog.
+		"""
 		super().__init__(app.root, "dlg.settings")
 		self.app, cfg = app, app.cfg
 		self.table = hotkey.merge(DEFAULT_HOTKEYS, cfg["hotkey"])
@@ -60,6 +66,7 @@ class SettingsDialog(Dialog):
 		self.nb = ttk.Notebook(frm)
 		self.nb.pack(fill="both", expand=True)
 		self._tab_general(cfg)
+		self._tab_cloud(cfg)
 		self._tab_hotkeys()
 		self._tab_appearance(cfg)
 		self._tab_language(cfg)
@@ -74,6 +81,10 @@ class SettingsDialog(Dialog):
 		self.app.cfg["settings_tab"] = self.nb.index(self.nb.select())
 
 	def _page(self, key):
+		"""
+		@param name text key of the tab
+		@return the new tab page
+		"""
 		page = ttk.Frame(self.nb, padding=14)
 		self.nb.add(page, text=t(key))
 		return page
@@ -112,6 +123,9 @@ class SettingsDialog(Dialog):
 		side = ttk.Frame(page)
 		side.grid(row=2, column=2, sticky="n", pady=(10, 2))
 		def add():
+			"""
+			Ask for an input folder and list it.
+			"""
 			path = filedialog.askdirectory(parent=self)
 			if path and path not in [self.inputs.item(i, "text") for i in self.inputs.get_children()]:
 				self.inputs.insert("", "end", text=path)
@@ -121,6 +135,34 @@ class SettingsDialog(Dialog):
 		ask = lambda var, f=filedialog.askdirectory: (lambda p: p and var.set(p))(f(parent=self))
 		self._entry_row(page, 4, "field.backup", self.backup_var, lambda: ask(self.backup_var))
 		self._entry_row(page, 5, "field.chloe", self.chloe_var, lambda: ask(self.chloe_var, filedialog.askopenfilename))
+
+	def _tab_cloud(self, cfg):
+		"""
+		Where backups are uploaded.
+
+		@param cfg settings
+		"""
+		page = self._page("tab.cloud")
+		page.columnconfigure(1, weight=1)
+		self.cloud_var = tk.StringVar(value=cfg["cloud"])
+		ask = lambda: (lambda p: p and self.cloud_var.set(p))(filedialog.askdirectory(parent=self))
+		self._entry_row(page, 0, "field.cloud", self.cloud_var, ask, "hint.cloud")
+		ttk.Button(page, text=t("btn.add_cloud"), command=self._add_cloud).grid(
+			row=2, column=1, sticky="w", padx=(12, 0), pady=(8, 0))
+
+	def _add_cloud(self):
+		"""
+		Add a cloud and put it into the Cloud field.
+		"""
+		try:
+			from ui.cloud_dialog import CloudDialog		# loaded when first used
+			value = CloudDialog(self).result
+		except (ImportError, OSError, RuntimeError) as exc:
+			messagebox.showerror(t("dlg.error"), str(exc), parent=self)
+			return
+		if value:
+			self.cloud_var.set(value)
+		self.grab_set()
 
 	def _open_folder(self, var, fallback):
 		"""
@@ -150,6 +192,9 @@ class SettingsDialog(Dialog):
 	# ----------------------------------------------------------------- #
 
 	def _tab_hotkeys(self):
+		"""
+		The shortcut list.
+		"""
 		page = self._page("tab.hotkey")
 		page.columnconfigure(0, weight=1)
 		page.rowconfigure(0, weight=1)
@@ -169,10 +214,16 @@ class SettingsDialog(Dialog):
 																				  pady=(8, 0))
 
 	def _show_keys(self):
+		"""
+		Show the shortcuts of the table.
+		"""
 		for action in self.table:
 			self.keys.item(action, values=(t("action." + action), hotkey.label(self.table[action], IS_MAC)))
 
 	def _change(self):
+		"""
+		Set the shortcut of the focused action.
+		"""
 		action = self.keys.focus()
 		if not action:
 			return
@@ -189,12 +240,18 @@ class SettingsDialog(Dialog):
 		self._show_keys()
 
 	def _clear(self):
+		"""
+		Remove the shortcut of the focused action.
+		"""
 		action = self.keys.focus()
 		if action:
 			self.table[action] = ""
 			self._show_keys()
 
 	def _reset_keys(self):
+		"""
+		Restore the default shortcuts.
+		"""
 		self.table = dict(DEFAULT_HOTKEYS)
 		self._show_keys()
 
@@ -203,6 +260,10 @@ class SettingsDialog(Dialog):
 	# ----------------------------------------------------------------- #
 
 	def _tab_appearance(self, cfg):
+		"""
+		Theme and icon size.
+		@param cfg settings
+		"""
 		page = self._page("tab.appearance")
 		page.columnconfigure(1, weight=1)
 		self.theme_var = tk.StringVar()
@@ -218,6 +279,10 @@ class SettingsDialog(Dialog):
 					 values=[str(n) for n in ICON_SIZES]).grid(row=2, column=1, sticky="w", padx=(12, 0), pady=(10, 6))
 
 	def _tab_language(self, cfg):
+		"""
+		Language choice.
+		@param cfg settings
+		"""
 		page = self._page("tab.language")
 		page.columnconfigure(1, weight=1)
 		self.langs = list_languages()
@@ -230,6 +295,10 @@ class SettingsDialog(Dialog):
 		self.lang_var.set(names.get(cfg["language"], names.get("en", cfg["language"])))
 
 	def _show_themes(self, code):
+		"""
+		Refill the theme list.
+		@param code theme to select
+		"""
 		self.themes = list_themes()
 		self.theme_box.configure(values=[n for _c, n in self.themes])
 		self.theme_var.set(dict(self.themes).get(code, code))
@@ -241,6 +310,9 @@ class SettingsDialog(Dialog):
 		return items[i][0] if 0 <= i < len(items) else default
 
 	def _edit_theme(self):
+		"""
+		Open the theme editor.
+		"""
 		dlg = ThemeDialog(self, self._picked(self.theme_box, self.themes, self.app.cfg["theme"]))
 		if dlg.result:
 			self._show_themes(dlg.result)
@@ -260,6 +332,7 @@ class SettingsDialog(Dialog):
 		cfg["theme"] = resolve_theme(self._picked(self.theme_box, self.themes, cfg["theme"]))
 		cfg["input"] = [self.inputs.item(i, "text") for i in self.inputs.get_children()]
 		cfg["backup"], cfg["chloe_git"] = self.backup_var.get().strip(), self.chloe_var.get().strip()
+		cfg["cloud"] = self.cloud_var.get().strip()
 		cfg["icon_size"] = int(self.size_var.get())
 		try:
 			if chosen != userdata.custom_dir():

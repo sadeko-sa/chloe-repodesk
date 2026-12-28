@@ -4,6 +4,7 @@ ACTIONS = (
 	("repo.add", "Ctrl+O"),
 	("backup.selected", "Ctrl+B"),
 	("backup.all", "Ctrl+Shift+B"),
+	("backup.zip", "Ctrl+Alt+B"),
 	("repo.gui", "Ctrl+G"),
 	("repo.chloe", "Ctrl+E"),
 	("repo.folder", "Ctrl+Shift+O"),

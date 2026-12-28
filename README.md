@@ -10,5 +10,13 @@ Lists every git repository in your folders and backs them up. Python 3.8+, Tkint
 * **Back up** writes `<backup folder>/<repo>-<id>/`: `repo.bundle` (all branches and tags, test restored) and
   `files.zip` (uncommitted and new files, `DELETED.txt`, `git-config.txt`). Ignored files are not saved. Of the
   stashes only the latest is saved. Submodules and LFS files are not in the bundle.
+* **Back up all ZIP** (Ctrl+Alt+B): the same backups, then packed into `<backup folder>/repodesk-backup.zip`. With a
+  cloud set, only that zip is copied there. Restore: unzip it, then restore a repository folder as below.
+* **Backup .git** (checkbox in the main window): `files.zip` holds `.git/` and the uncommitted files, without a bundle.
+  Restore: unzip into an empty folder, run `git ls-files -d -z | git checkout-index -z --stdin` (Git Bash),
+  then delete the files listed in `DELETED.txt`. Worktrees, submodules and shared clones still use the bundle.
+* **Cloud** (Settings > Cloud): each backup is also copied to a folder, or to Dropbox or Google Drive after
+  **Sign in to a cloud...** (the bundled `appcloud` library). Each service needs your own
+  free app key; the sign-in window shows the steps. Sign-ins are kept in `cloud.json` in the user data folder.
 * **Restore**: `git clone repo.bundle myrepo`, then unzip `files.zip` over it.
 * Git GUI, Chloe Git (asks for `chloe_git.py` once) and open folder work on the selected rows.

@@ -5,16 +5,18 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 import traceback
 from tkinter import filedialog, messagebox, ttk
 
-from chloe_ui import (apply_theme, hotkey, list_languages, list_themes, resolve_theme, set_icon, set_language,
-					  set_theme, t)
+from chloe_ui import (apply_theme, hotkey, list_languages, list_themes, resolve_color, resolve_theme, set_icon,
+					  set_language, set_theme, t)
+import appcloud
 from engine import APP_NAME, VERSION, repos, userdata
 from engine.action import DEFAULT_HOTKEYS
 from engine.config import save_config
-from ui.common import ASSET_DIR, IS_MAC, open_path, write_error_log
+from ui.common import ASSET_DIR, IS_MAC, IS_WIN, open_path, write_error_log
 from ui.cache_dialog import CacheSettingsDialog
 from ui.dialog import AboutDialog
 
@@ -44,6 +46,7 @@ class App:
 			"repo.add": self.add_folder,
 			"backup.selected": lambda: self.backup(list(self.tree.selection())),
 			"backup.all": lambda: self.backup(list(self.tree.get_children())),
+			"backup.zip": lambda: self.backup(list(self.tree.get_children()), as_zip=True),
 			"repo.gui": lambda: self.launch(["git", "gui"]),
 			"repo.chloe": self.chloe,
 			"repo.folder": lambda: [open_path(p) for p in self.tree.selection()],
@@ -55,6 +58,7 @@ class App:
 		self._build()
 		self._menus()
 		self._bind_hotkeys()
+		self._restore_window()
 
 	def _build(self):
 		"""
@@ -67,11 +71,20 @@ class App:
 		root.protocol("WM_DELETE_WINDOW", self.quit)
 		bar = ttk.Frame(root)
 		bar.pack(side="bottom", fill="x", padx=8, pady=(4, 8))
-		for action in ("backup.all", "backup.selected", "repo.chloe", "repo.gui"):
+		for action in ("backup.zip", "backup.all", "backup.selected", "repo.chloe", "repo.gui"):
 			ttk.Button(bar, text=t("action." + action), command=self.actions[action]).pack(side="right", padx=(4, 0))
+		self.git_var = tk.BooleanVar(value=self.cfg["backup_git"])
+		ttk.Checkbutton(bar, text=t("field.backup_git"), variable=self.git_var,
+						command=self.toggle_git).pack(side="right", padx=(4, 8))
+		bar.update_idletasks()	# the window must not get too narrow for this row
+		root.minsize(max(640, bar.winfo_reqwidth() + 16), 360)
 		ttk.Label(bar, textvariable=self.status, anchor="w").pack(side="left", fill="x", expand=True)
-		panes = ttk.PanedWindow(root, orient="horizontal")
-		panes.pack(fill="both", expand=True, padx=8, pady=(8, 4))
+		outer = ttk.PanedWindow(root, orient="vertical")        # repositories above, log below
+		outer.pack(fill="both", expand=True, padx=8, pady=(8, 4))
+		panes = ttk.PanedWindow(outer, orient="horizontal")
+		self.outer, self.panes = outer, panes
+		outer.add(panes, weight=3)
+		outer.add(self._log_view(outer), weight=1)
 		box, side = ttk.Frame(panes), ttk.Frame(panes, padding=(8, 0, 0, 0), width=300)
 		panes.add(box, weight=1)
 		panes.add(side, weight=0)
@@ -110,6 +123,73 @@ class App:
 		self.tree.bind("<<TreeviewSelect>>", self._details)
 		for sequence in (("<Button-2>", "<Control-Button-1>") if IS_MAC else ("<Button-3>",)):
 			self.tree.bind(sequence, self._popup)
+
+	def _log_view(self, parent):
+		"""
+		@param parent widget that holds the view
+		@return the read-only log of the program's actions, the newest line at the bottom
+		"""
+		frame = ttk.Frame(parent)
+		self.log = tk.Text(frame, height=7, wrap="word", state="disabled", relief="flat", borderwidth=0,
+						   highlightthickness=0)
+		scroll = ttk.Scrollbar(frame, orient="vertical", command=self.log.yview)
+		self.log.configure(yscrollcommand=scroll.set)
+		scroll.pack(side="right", fill="y")
+		self.log.pack(side="left", fill="both", expand=True)
+		bg, fg = resolve_color(frame, "viewer", "canvas_bg"), resolve_color(frame, "viewer", "info_text")
+		if bg and fg:
+			self.log.configure(background=bg, foreground=fg)
+		self.log.tag_configure("error", foreground=resolve_color(frame, "viewer", "error_text") or "#f85149")
+		return frame
+
+	def log_line(self, level, text):
+		"""
+		Append a line to the log.
+		@param level "info" or "error"
+		@param text line without the time
+		"""
+		self.log.configure(state="normal")
+		self.log.insert("end", "%s  %s\n" % (time.strftime("%H:%M:%S"), text), level if level == "error" else "")
+		self.log.see("end")
+		self.log.configure(state="disabled")
+
+	def _zoomed(self):
+		"""
+		@return True if the window is maximized
+		"""
+		try:
+			return self.root.state() == "zoomed" if IS_WIN or IS_MAC else bool(self.root.attributes("-zoomed"))
+		except tk.TclError:
+			return False
+
+	def _restore_window(self):
+		"""
+		Restore the column widths, the maximized state and then the splitters, which need the final window size.
+		"""
+		for column, width in self.cfg["column_width"].items():
+			if column in ["#0"] + [c for c, _w in COLUMNS] and type(width) is int and width > 0:
+				self.tree.column(column, width=width)
+		if self.cfg["zoomed"]:
+			try:
+				self.root.state("zoomed") if IS_WIN or IS_MAC else self.root.attributes("-zoomed", True)
+			except tk.TclError:
+				pass                                    # the window manager cannot do it
+
+		def split():
+			self.root.update_idletasks()
+			for pane, key in ((self.outer, "split_v"), (self.panes, "split_h")):
+				if self.cfg[key] > 0:
+					pane.sashpos(0, self.cfg[key])
+					self.root.update_idletasks()
+		self.root.after(300, split)
+
+	def toggle_git(self):
+		"""
+		Save the "Include .git" choice and show which backups are outdated by it.
+		"""
+		self.cfg["backup_git"] = self.git_var.get()
+		self._save()
+		self.refresh()
 
 	def _popup(self, event):
 		"""
@@ -262,7 +342,7 @@ class App:
 								   accelerator=hotkey.label(table[action], IS_MAC))
 
 		file = menu(bar, "menu.file")
-		items(file, "repo.add", "view.refresh", "backup.selected", "backup.all")
+		items(file, "repo.add", "view.refresh", "backup.selected", "backup.all", "backup.zip")
 		file.add_separator()
 		items(file, "app.quit")
 		items(menu(bar, "menu.repo"), "repo.gui", "repo.chloe", "repo.folder")
@@ -298,6 +378,8 @@ class App:
 			except Exception as exc:                # shown in the window
 				write_error_log(traceback.format_exc())
 				self.inbox.put(("status", str(exc)))
+				self.inbox.put(("log", ("error", str(exc))))
+				appcloud.finish(True)
 			self.inbox.put(("done", None))
 		threading.Thread(target=run, daemon=True).start()
 		self._poll()
@@ -310,6 +392,8 @@ class App:
 			kind, value = self.inbox.get()
 			if kind == "status":
 				self.status.set(value)
+			elif kind == "log":
+				self.log_line(*value)
 			elif kind == "rows":
 				self._show(value)
 			elif kind == "errors" and value:
@@ -325,6 +409,7 @@ class App:
 		@param errors messages to show after the scan
 		"""
 		folders, dest = list(self.cfg["input"]), self.cfg["backup"]
+		full, cloud = self.cfg["backup_git"], self.cfg["cloud"]
 
 		def job(say):
 			"""
@@ -334,7 +419,7 @@ class App:
 			paths, rows = repos.find(folders), []
 			for i, repo in enumerate(paths):
 				say(("status", t("msg.scanning_repo", percent=i * 100 // len(paths), n=i + 1, count=len(paths), name=os.path.basename(repo))))
-				rows.append(repos.state(repo, dest))
+				rows.append(repos.state(repo, dest, full, cloud))
 			say(("rows", rows))
 			say(("errors", list(errors)))
 		self._work(job)
@@ -372,10 +457,11 @@ class App:
 			return ""
 		return self.icons[path]
 
-	def backup(self, paths):
+	def backup(self, paths, as_zip=False):
 		"""
 		Back up repositories, asking for the backup folder first if none is set.
 		@param paths repositories
+		@param as_zip True to pack them into one zip
 		"""
 		if not paths or self.busy:
 			return
@@ -386,17 +472,53 @@ class App:
 			self.cfg["backup"] = folder
 			self._save()
 		dest, errors = self.cfg["backup"], []
+		full, cloud = self.cfg["backup_git"], self.cfg["cloud"]
 
 		def job(say):
 			"""
 			Back up one repository after another, collecting the errors.
 			"""
-			for i, path in enumerate(paths, 1):
+			def progress(i, path):
 				say(("status", t("msg.backup", n=i, count=len(paths), name=os.path.basename(path))))
+			if cloud:
+				say(("log", ("info", "Cloud: " + cloud)))
+			if as_zip:
 				try:
-					repos.backup(path, dest)
+					errors.extend(repos.backup_zip(paths, dest, full, cloud, progress))
+				except (OSError, RuntimeError) as exc:
+					errors.append(str(exc))
+				finish(say)
+				return
+			for i, path in enumerate(paths, 1):
+				progress(i, path)
+				try:
+					repos.backup(path, dest, full, cloud)
 				except (OSError, RuntimeError) as exc:
 					errors.append("%s: %s" % (path, exc))
+			finish(say)
+
+		def finish(say):
+			"""
+			Log the sizes and the result.
+			"""
+			appcloud.finish(errors)
+			for error in errors:
+				say(("log", ("error", error)))
+			if errors:
+				say(("log", ("error", t("msg.failed", count=len(errors)))))
+				return
+			full_dest = os.path.abspath(dest)
+			for path in paths:
+				folder = repos.target(path, full_dest)
+				say(("log", ("info", "%s: %s -> %s" % (os.path.basename(path), repos.backup_size([path], dest), folder))))
+				if cloud and not as_zip:
+					say(("log", ("info", "%s: -> %s/%s" % (os.path.basename(path), cloud.rstrip("/\\"), os.path.basename(folder)))))
+			if as_zip:
+				say(("log", ("info", "%s: %s -> %s" % (repos.ALL_ZIP, repos.backup_size(paths, dest, True),
+													 os.path.join(full_dest, repos.ALL_ZIP)))))
+				if cloud:
+					say(("log", ("info", "%s: -> %s/%s" % (repos.ALL_ZIP, cloud.rstrip("/\\"), repos.ALL_ZIP))))
+			say(("log", ("info", t("msg.done", count=len(paths), size=repos.backup_size(paths, dest, as_zip)))))
 		self._work(job)
 		self._after_backup(errors)
 
@@ -494,7 +616,11 @@ class App:
 		"""
 		Save the settings and close the window.
 		"""
-		self.cfg["geometry"] = self.root.geometry()
+		self.cfg["zoomed"] = self._zoomed()
+		if not self.cfg["zoomed"]:                      # keep the size to go back to
+			self.cfg["geometry"] = self.root.geometry()
+		self.cfg["split_v"], self.cfg["split_h"] = self.outer.sashpos(0), self.panes.sashpos(0)
+		self.cfg["column_width"] = {c: self.tree.column(c, "width") for c in ["#0"] + [c for c, _w in COLUMNS]}
 		self._save()
 		self.root.destroy()
 
