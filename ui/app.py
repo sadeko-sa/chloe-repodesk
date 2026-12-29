@@ -10,7 +10,6 @@ import time
 import traceback
 import urllib.parse
 import webbrowser
-import zipfile
 from tkinter import filedialog, messagebox, ttk
 
 from tkinterdnd2 import DND_FILES, TkinterDnD
@@ -19,13 +18,14 @@ from chloe_ui.dock import panel_menu
 from chloe_ui import (apply_theme, hotkey, list_languages, list_themes, resolve_color, resolve_theme, set_icon,
 					  set_language, set_theme, t)
 import appcloud
-from engine import APP_NAME, VERSION, cache, repos, userdata
+from engine import APP_NAME, VERSION, cache, dropin, repos, userdata
 from engine.action import DEFAULT_HOTKEYS
 from engine.config import save_config
 from ui.common import ASSET_DIR, IS_MAC, IS_WIN, open_path, write_error_log
 from ui.cache_dialog import CacheSettingsDialog
 from engine.script import build_dock
 from ui.dialog import AboutDialog
+from ui.drop_dialog import DropDialog
 
 COLUMNS = (("changed", 90), ("since", 90), ("tag", 90), ("time", 140), ("path", 300))
 
@@ -65,6 +65,7 @@ class App:
 		apply_theme(self.root)
 		set_icon(self.root, ASSET_DIR)
 		self.rows, self.busy, self.bound = {}, False, []
+		self.listed = list(cfg["input"])            # folders of the list shown
 		self.wanted, self.found = 0, queue.Queue()
 		self.inbox, self.status = queue.Queue(), tk.StringVar()
 		self.actions = {
@@ -270,7 +271,6 @@ class App:
 		"""
 		self.cfg["backup_git"] = self.git_var.get()
 		self._save()
-		self.refresh()
 
 	def _popup(self, event):
 		"""
@@ -478,6 +478,8 @@ class App:
 				self.log_line(*value)
 			elif kind == "rows":
 				self._show(value)
+			elif kind == "update":
+				self._merge(value)
 			elif kind == "errors" and value:
 				messagebox.showerror(t("dlg.error"), "\n\n".join(value[:8]), parent=self.root)
 			elif kind == "done":
@@ -492,6 +494,7 @@ class App:
 		"""
 		cfg = dict(self.cfg, input=list(self.cfg["input"]))    # the settings of this scan
 		folders, dest = cfg["input"], cfg["backup"]
+		self.listed = list(folders)
 		full, cloud = self.cfg["backup_git"], self.cfg["cloud"]
 
 		def job(say):
@@ -509,12 +512,39 @@ class App:
 			say(("errors", list(errors)))
 		self._work(job)
 
+	def update_rows(self, paths, errors=()):
+		"""
+		Read the state of these repositories again, without scanning the folders.
+		@param paths repositories that were changed
+		@param errors messages to show afterwards
+		"""
+		paths = [p for p in paths if p in self.rows]
+		dest, full, cloud = self.cfg["backup"], self.cfg["backup_git"], self.cfg["cloud"]
+
+		def job(say):
+			"""
+			Read the repositories.
+			"""
+			say(("update", [repos.state(p, dest, full, cloud) for p in paths]))
+			say(("errors", list(errors)))
+		self._work(job)
+
+	def _merge(self, rows):
+		"""
+		Replace the changed rows of the list and remember them.
+		@param rows results of repos.state()
+		"""
+		self.rows.update((r["path"], r) for r in rows)
+		cache.save_rows(self.cfg, list(self.rows.values()), self.scanned)
+		self._show(list(self.rows.values()))
+
 	def _show(self, rows):
 		"""
 		Fill the list.
 		@param rows results of repos.state()
 		"""
 		rows.sort(key=lambda r: (r["name"].lower(), r["path"].lower()))
+		self.rows = {r["path"]: r for r in rows}
 		selected = self.tree.selection()
 		self.tree.delete(*self.tree.get_children())
 		for r in rows:
@@ -645,17 +675,18 @@ class App:
 				for name in names:
 					say(("log", ("info", "Cloud: ",) + cloud_link(cloud, name)))
 		self._work(job)
-		self._after_backup(errors)
+		self._after_backup(paths, errors)
 
-	def _after_backup(self, errors):
+	def _after_backup(self, paths, errors):
 		"""
-		Refresh once the backup is done.
+		Update the rows once the backup is done.
+		@param paths repositories of the backup
 		@param errors messages of the backup
 		"""
 		if self.busy:
-			self.root.after(200, self._after_backup, errors)
+			self.root.after(200, self._after_backup, paths, errors)
 		else:
-			self.refresh(errors)
+			self.update_rows(paths, errors)
 
 	def add_folder(self):
 		"""
@@ -669,129 +700,122 @@ class App:
 
 	def _drop(self, event):
 		"""
-		Apply dropped zips and patches after the drag has ended, so that the source program does not wait for the dialog.
+		Preview dropped zips and patches after the drag has ended, so that the source program does not wait.
 		@param event drop event with the file names
 		@return the drop action
 		"""
-		names = self.root.tk.splitlist(event.data)
-		archives = [f for f in names if f.lower().endswith(".zip")]
-		patches = [f for f in names if f.lower().endswith((".patch", ".diff"))]
-		if archives:
-			self.root.after_idle(self.apply_zips, archives)
-		if patches:
-			self.root.after_idle(self.apply_patches, patches)
+		self.root.after_idle(self.preview, list(self.root.tk.splitlist(event.data)))
 		return event.action
 
 	def pick_patches(self):
 		"""
-		Ask for patch files and apply or revert them.
+		Ask for patch and zip files.
 		"""
-		patches = filedialog.askopenfilenames(parent=self.root, filetypes=[("Patch", "*.patch *.diff"), ("*", "*")])
-		if patches:
-			self.apply_patches(self.root.tk.splitlist(patches))
+		files = filedialog.askopenfilenames(parent=self.root, filetypes=[("Patch / ZIP", "*.patch *.diff *.zip"), ("*", "*")])
+		if files:
+			self.preview(list(self.root.tk.splitlist(files)))
 
-	def apply_patches(self, patches):
+	def preview(self, files):
 		"""
-		Apply or revert patches in the selected repository, after asking. Which of both is possible is detected.
-		A series (0001-, 0002-, ...) is applied in the order of the names and reverted backwards.
-		@param patches patch files
+		Find the repository of each file and show what Apply would do.
+		@param files dropped files, other types are named in the log
+		"""
+		for file in files:
+			if not file.lower().endswith(dropin.TYPES):
+				self.log_line("error", "%s: %s" % (os.path.basename(file), t("msg.drop_type")))
+		files = [f for f in files if f.lower().endswith(dropin.TYPES)]
+		paths = list(self.tree.get_children())
+		if not files:
+			return
+		if self.busy or not paths:
+			self.log_line("error", t("msg.drop_busy" if self.busy else "msg.no_input"))
+			return
+		found = []
+
+		def job(say):
+			"""
+			Check the files; git is too slow for the window thread.
+			"""
+			say(("status", t("msg.checking")))
+			found.extend(dropin.plan(files, paths))
+
+		def wait():
+			"""
+			Open the window when the check is done.
+			"""
+			if self.busy:
+				self.root.after(50, wait)
+				return
+			self.status.set(self.shown)
+			if found:
+				DropDialog(self.root, found, paths, self.apply_items)
+		self._work(job)
+		wait()
+
+	def apply_items(self, items):
+		"""
+		Apply the ticked files. A failure does not stop the others, except later patches of the same repository.
+		@param items dropin.Item of the preview
 		"""
 		if self.busy:
+			self.log_line("error", t("msg.drop_busy"))
 			return
-		selected = self.tree.selection()
-		if len(selected) != 1:
-			messagebox.showerror(t("dlg.error"), t("msg.zip_select"), parent=self.root)
-			return
-		repo = selected[0]
-		try:
-			items = []
-			for path in sorted(patches, key=os.path.basename):
-				with open(path, "rb") as f:
-					items.append((os.path.basename(path), f.read()))
-			if len(items) > 1:
-				try:
-					apply, revert, _files = repos.check_patch(repo, items[-1][1])
-					if revert and not apply:
-						items.reverse()
-				except RuntimeError:
-					pass                                    # reported below, in order
-		except OSError as exc:
-			self._patch_error("patch", exc)
-			return
-		for patch_name, data in items:
-			if not self._patch(repo, patch_name, data):
-				break                                       # the rest of a series depends on this one
-
-	def _patch(self, repo, patch_name, data):
-		"""
-		Apply or revert one patch after asking, and offer the way back in the log.
-		@param repo repository folder
-		@param patch_name file name of the patch
-		@param data content of the patch, kept for the link in the log
-		@return True if the repository was changed
-		"""
-		if self.busy:
-			return False
-		name = os.path.basename(repo)
-		try:
-			apply, revert, files = repos.check_patch(repo, data)
-			shown = "\n".join(files[:15]) + ("\n..." if len(files) > 15 else "")
-			key = "msg.patch_both" if apply and revert else "msg.patch_apply" if apply else "msg.patch_revert"
-			ask = messagebox.askyesnocancel if apply and revert else messagebox.askyesno
-			answer = ask(APP_NAME, t(key, name=name, patch=patch_name, count=len(files), list=shown), parent=self.root)
-			if answer is None or (not answer and not (apply and revert)):
-				return False
-			reverse = not answer if apply and revert else revert
-			repos.apply_patch(repo, data, reverse)
-		except (OSError, RuntimeError) as exc:
-			self._patch_error(patch_name, exc)
-			return False
-		done = t("msg.patch_reverted" if reverse else "msg.patch_applied", count=len(files), patch=patch_name)
-		self.log_line("info", "%s: %s  " % (name, done), repo=repo,
-					  label=t("btn.patch_again" if reverse else "btn.patch_revert"),
-					  command=lambda: self._patch(repo, patch_name, data))
-		self.refresh()
-		return True
-
-	def _patch_error(self, patch_name, exc):
-		"""
-		@param patch_name file name of the patch
-		@param exc what went wrong
-		"""
-		write_error_log(traceback.format_exc())
-		self.log_line("error", "%s: %s" % (patch_name, exc))
-		messagebox.showerror(t("dlg.error"), "%s: %s" % (patch_name, exc), parent=self.root)
-
-	def apply_zips(self, archives):
-		"""
-		Overwrite files of the selected repository with the files of each zip, after asking.
-		@param archives zip files
-		"""
-		if self.busy:
-			return
-		selected = self.tree.selection()
-		if len(selected) != 1:
-			messagebox.showerror(t("dlg.error"), t("msg.zip_select"), parent=self.root)
-			return
-		repo, applied = selected[0], False
-		name = os.path.basename(repo)
-		for archive in archives:
-			zip_name = os.path.basename(archive)
+		changes, failed = [], set()
+		for item in items:
+			if item.on and item.repo and dropin.kept(item):
+				self.log_line("info", "%s: %s" % (item.name, t("msg.already")))
+		for item in dropin.ordered(items):
+			if item.is_patch and item.repo in failed:
+				self.log_line("error", "%s: %s" % (item.name, t("msg.skipped")))
+				continue
 			try:
-				pairs = repos.zip_files(repo, archive)
-				shown = "\n".join(path for _n, path in pairs[:15]) + ("\n..." if len(pairs) > 15 else "")
-				if not pairs or not messagebox.askyesno(APP_NAME, t(
-						"msg.zip_apply", name=name, zip=zip_name, count=len(pairs), list=shown), parent=self.root):
-					continue
-				applied = True
-				repos.apply_zip(repo, archive, pairs)
-				self.log_line("info", "%s: %s" % (name, t("msg.zip_applied", count=len(pairs), zip=zip_name)), repo=repo)
-			except (OSError, RuntimeError, ValueError, zipfile.BadZipFile) as exc:
+				change = dropin.apply(item)
+			except dropin.ERRORS as exc:
 				write_error_log(traceback.format_exc())
-				self.log_line("error", "%s: %s" % (zip_name, exc))
-				messagebox.showerror(t("dlg.error"), "%s: %s" % (zip_name, exc), parent=self.root)
-		if applied:
-			self.refresh()
+				self.log_line("error", "%s: %s" % (item.name, exc))
+				if item.is_patch:
+					failed.add(item.repo)
+				continue
+			changes.append(change)
+			self._log_change(change, "msg.reverted_one" if item.revert else "msg.applied")
+		if len(changes) > 1:
+			self.log_line("info", t("msg.applied_all", count=len(changes)) + "  ", label=t("btn.revert_all"),
+						  command=lambda: self.revert(changes[::-1]))
+		if changes:
+			self.update_rows(sorted({c.repo for c in changes}))
+
+	def _log_change(self, change, key, label="btn.patch_revert"):
+		"""
+		@param change dropin.Change
+		@param key text of the log line
+		@param label text of the link that takes it back
+		"""
+		name = os.path.basename(change.repo)
+		self.log_line("info", "%s: %s  " % (name, t(key, count=len(change.after), patch=change.name)), repo=change.repo,
+					  label=t(label), command=lambda: self.revert([change], label))
+
+	def revert(self, changes, label="btn.patch_revert"):
+		"""
+		Take changes back, newest first.
+		@param changes dropin.Change list
+		@param label link that was clicked, to offer the opposite one
+		"""
+		if self.busy:
+			self.log_line("error", t("msg.drop_busy"))
+			return
+		again = label == "btn.patch_again"
+		done = []
+		for change in changes:
+			try:
+				redo = change.revert()
+			except dropin.ERRORS as exc:
+				self.log_line("error", "%s: %s" % (change.name, exc))
+				continue
+			done.append(change.repo)
+			self._log_change(redo, "msg.applied" if again else "msg.reverted_one",
+							 "btn.patch_revert" if again else "btn.patch_again")
+		if done:
+			self.update_rows(sorted(set(done)))
 
 	def launch(self, command):
 		"""
@@ -846,7 +870,8 @@ class App:
 		"""
 		self._menus()
 		self._bind_hotkeys()
-		self.refresh()
+		if self.cfg["input"] != self.listed:
+			self.refresh()
 
 	def offer_restart(self):
 		"""

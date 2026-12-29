@@ -31,7 +31,7 @@ def _rows_path(cfg):
 
 def _rows_key(cfg):
 	"""@return the settings a scan depends on"""
-	return [cfg["input"], cfg["backup"], cfg["backup_git"], cfg["cloud"]]
+	return [cfg["input"]]
 
 
 def save_rows(cfg, rows, scanned):

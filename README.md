@@ -18,11 +18,11 @@ Lists every git repository in your folders and backs them up. Python 3.8+, Tkint
 * **Cloud** (Settings > Cloud): each backup is also copied to a folder, or to Dropbox or Google Drive after
   **Sign in to a cloud...** (the bundled `appcloud` library). Each service needs your own
   free app key; the sign-in window shows the steps. Sign-ins are kept in `cloud.json` in the user data folder.
-* **Apply a ZIP**: drop a ZIP of changed files on the window to overwrite those files in the selected repository
-  (asks first).
-* **Patches**: drop a `.patch` or `.diff` on the window (or Repository > Apply or revert patch...) to change the
-  selected repository's files, without a commit. An applied patch is offered for revert. The log has a
-  **Revert** link until the program closes; later, open the same patch again. A patch that does not fit changes nothing.
-* **Scan cache**: the list of the last scan is shown at start, with its age. Press F5 to scan again.
+* **Apply patches and ZIPs**: drop any number of `.patch`, `.diff` or changed-file `.zip` files on the window. One
+  preview shows the repository of each, then **Apply**. The repository comes from the file name (`<repo>.patch`,
+  `<repo>-changed.zip`), else from the content if exactly one repository fits; otherwise pick it in the window.
+  Nothing is committed. The log has **Revert** and **Revert all** links until the program closes.
+* **Scan cache**: the list of the last scan is shown at start, with its age. Folders are scanned again only on F5
+  or when the folder list changes. Applying or backing up updates just the rows concerned.
 * **Restore**: `git clone repo.bundle myrepo`, then unzip `files.zip` over it.
 * Git GUI, Chloe Git (asks for `chloe_git.py` once) and open folder work on the selected rows.
