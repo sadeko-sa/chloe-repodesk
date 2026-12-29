@@ -20,6 +20,9 @@ Lists every git repository in your folders and backs them up. Python 3.8+, Tkint
   free app key; the sign-in window shows the steps. Sign-ins are kept in `cloud.json` in the user data folder.
 * **Apply a ZIP**: drop a ZIP of changed files on the window to overwrite those files in the selected repository
   (asks first).
+* **Patches**: drop a `.patch` or `.diff` on the window (or Repository > Apply or revert patch...) to change the
+  selected repository's files, without a commit. An applied patch is offered for revert. The log has a
+  **Revert** link until the program closes; later, open the same patch again. A patch that does not fit changes nothing.
 * **Scan cache**: the list of the last scan is shown at start, with its age. Press F5 to scan again.
 * **Restore**: `git clone repo.bundle myrepo`, then unzip `files.zip` over it.
 * Git GUI, Chloe Git (asks for `chloe_git.py` once) and open folder work on the selected rows.

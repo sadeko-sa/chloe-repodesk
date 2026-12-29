@@ -160,6 +160,40 @@ def apply_zip(repo, archive, pairs):
 				shutil.copyfileobj(source, out)
 
 
+def _git_apply(repo, data, *args):
+	"""Run `git apply` on the patch `data` (bytes), so that what was checked is what gets applied."""
+	return subprocess.run(["git", "-c", "core.quotepath=off", "-C", repo, "apply"] + list(args), input=data,
+						  capture_output=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+def check_patch(repo, data):
+	"""
+	What a patch can do to the working files. git refuses paths that leave the repository or enter .git.
+
+	@param repo repository folder
+	@param data content of a .patch or .diff file
+	@return (True if it can be applied, True if it can be reverted, list of its files)
+	@raise OSError, RuntimeError  with the message of git if it can do neither
+	"""
+	forward = _git_apply(repo, data, "--check")
+	apply, revert = not forward.returncode, not _git_apply(repo, data, "--check", "-R").returncode
+	if not apply and not revert:
+		raise RuntimeError(forward.stderr.decode("utf-8", "replace").strip())
+	stats = _git_apply(repo, data, "--numstat", "-z").stdout.decode("utf-8", "replace")
+	return apply, revert, [s.split("\t", 2)[2] for s in stats.split("\0") if s.count("\t") >= 2]
+
+
+def apply_patch(repo, data, reverse=False):
+	"""
+	Apply or revert a patch in the working files, without a commit. All of it or nothing.
+
+	@raise OSError, RuntimeError
+	"""
+	done = _git_apply(repo, data, *(["-R"] if reverse else []))
+	if done.returncode:
+		raise RuntimeError(done.stderr.decode("utf-8", "replace").strip())
+
+
 def backup_size(paths, dest, as_zip=False):
 	"""@return the size of the backups of the repositories (of the zip if `as_zip`) as readable text"""
 	if as_zip:

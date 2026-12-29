@@ -1,5 +1,7 @@
 import zipfile
 
+import pytest
+
 from engine import repos
 
 
@@ -77,3 +79,24 @@ def test_all_as_zip(tmp_path):
 	names = zipfile.ZipFile(cloud + "/" + repos.ALL_ZIP).namelist()
 	assert sum(n.endswith("/files.zip") for n in names) == 2
 	assert all(repos.state(p, dest, False, cloud)["backup"] == "ok" for p in paths)
+
+
+def test_patch(tmp_path):
+	"""
+	A patch is applied, then only revertable, and reverted. An edited line blocks both.
+	@param tmp_path temporary folder
+	"""
+	repo, a = str(tmp_path), tmp_path / "a.txt"
+	repos.git(repo, "init", "-q")
+	a.write_bytes(b"one\n")
+	data = b"--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n-one\n+two\n"
+	assert repos.check_patch(repo, data) == (True, False, ["a.txt"])
+	repos.apply_patch(repo, data)
+	assert a.read_bytes() == b"two\n"
+	assert repos.check_patch(repo, data) == (False, True, ["a.txt"])
+	repos.apply_patch(repo, data, True)
+	assert a.read_bytes() == b"one\n"
+	a.write_bytes(b"mine\n")
+	with pytest.raises(RuntimeError):
+		repos.check_patch(repo, data)
+	assert a.read_bytes() == b"mine\n"

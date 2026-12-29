@@ -134,5 +134,13 @@
   "btn.sign_in": "Sign in",
   "btn.help": "Open key page",
   "msg.waiting": "Approve in your browser...",
-  "msg.need_key": "Fill in the key first (Google needs the secret too)."
+  "msg.need_key": "Fill in the key first (Google needs the secret too).",
+  "action.repo.patch": "Apply or revert patch...",
+  "msg.patch_apply": "Apply {patch} to {name}?\n\n{count} files:\n{list}",
+  "msg.patch_revert": "{patch} is already applied to {name}. Revert it?\n\n{count} files:\n{list}",
+  "msg.patch_both": "{patch} can be applied to {name} and also reverted.\n\nYes: apply\nNo: revert\n\n{count} files:\n{list}",
+  "msg.patch_applied": "{patch} applied ({count} files)",
+  "msg.patch_reverted": "{patch} reverted ({count} files)",
+  "btn.patch_revert": "Revert",
+  "btn.patch_again": "Apply again"
 }

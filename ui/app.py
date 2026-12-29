@@ -73,6 +73,7 @@ class App:
 			"repo.gui": lambda: self.launch(["git", "gui"]),
 			"repo.chloe": self.chloe,
 			"repo.folder": lambda: [open_path(p) for p in self.tree.selection()],
+			"repo.patch": self.pick_patches,
 			"view.refresh": self.refresh,
 			"app.settings": lambda: CacheSettingsDialog(self),
 			"app.open_appfolder": lambda: open_path(os.path.dirname(ASSET_DIR)),
@@ -167,7 +168,7 @@ class App:
 		self.log.tag_configure("error", foreground=resolve_color(frame, "viewer", "error_text") or "#f85149")
 		return frame
 
-	def log_line(self, level, text, link="", label="", repo=""):
+	def log_line(self, level, text, link="", label="", repo="", command=None):
 		"""
 		Append a line to the log.
 		@param level "info" or "error"
@@ -175,6 +176,7 @@ class App:
 		@param link folder or web address that follows the text and opens on a click
 		@param label shown instead of `link`
 		@param repo repository whose name starts `text`; a click on the name selects it in the list
+		@param command called on a click on `label`, instead of opening `link`
 		"""
 		self.log.configure(state="normal")
 		self.log.insert("end", time.strftime("%H:%M:%S") + "  ")
@@ -183,8 +185,8 @@ class App:
 			self._insert_link(name, lambda: self._select_repo(repo))
 			text = text[len(name):]
 		self.log.insert("end", text, level if level == "error" else "")
-		if link:
-			self._insert_link(label or link, lambda: self._open_link(link))
+		if link or command:
+			self._insert_link(label or link, command or (lambda: self._open_link(link)))
 		self.log.insert("end", "\n")
 		self.log.see("end")
 		self.log.configure(state="disabled")
@@ -280,7 +282,7 @@ class App:
 		self.tree.focus(row)
 		table = hotkey.merge(DEFAULT_HOTKEYS, self.cfg["hotkey"])
 		self.popup = tk.Menu(self.root, tearoff=0) # a new one, so that changed shortcuts show
-		for action in ("repo.gui", "repo.chloe", "repo.folder", "backup.selected"):
+		for action in ("repo.gui", "repo.chloe", "repo.folder", "backup.selected", "repo.patch"):
 			self.popup.add_command(label=t("action." + action), command=self.actions[action],
 								   accelerator=hotkey.label(table[action], IS_MAC))
 		try:
@@ -420,7 +422,7 @@ class App:
 		items(file, "repo.add", "view.refresh", "backup.selected", "backup.all", "backup.zip")
 		file.add_separator()
 		items(file, "app.quit")
-		items(menu(bar, "menu.repo"), "repo.gui", "repo.chloe", "repo.folder")
+		items(menu(bar, "menu.repo"), "repo.gui", "repo.chloe", "repo.folder", "repo.patch")
 		settings = menu(bar, "menu.settings_menu")
 		for key, choices, current in (("theme", list_themes(), resolve_theme(self.cfg["theme"])),
 									  ("language", list_languages(), self.cfg["language"] or "en")):
@@ -662,14 +664,98 @@ class App:
 
 	def _drop(self, event):
 		"""
-		Apply dropped zips after the drag has ended, so that the source program does not wait for the dialog.
+		Apply dropped zips and patches after the drag has ended, so that the source program does not wait for the dialog.
 		@param event drop event with the file names
 		@return the drop action
 		"""
-		archives = [f for f in self.root.tk.splitlist(event.data) if f.lower().endswith(".zip")]
+		names = self.root.tk.splitlist(event.data)
+		archives = [f for f in names if f.lower().endswith(".zip")]
+		patches = [f for f in names if f.lower().endswith((".patch", ".diff"))]
 		if archives:
 			self.root.after_idle(self.apply_zips, archives)
+		if patches:
+			self.root.after_idle(self.apply_patches, patches)
 		return event.action
+
+	def pick_patches(self):
+		"""
+		Ask for patch files and apply or revert them.
+		"""
+		patches = filedialog.askopenfilenames(parent=self.root, filetypes=[("Patch", "*.patch *.diff"), ("*", "*")])
+		if patches:
+			self.apply_patches(self.root.tk.splitlist(patches))
+
+	def apply_patches(self, patches):
+		"""
+		Apply or revert patches in the selected repository, after asking. Which of both is possible is detected.
+		A series (0001-, 0002-, ...) is applied in the order of the names and reverted backwards.
+		@param patches patch files
+		"""
+		if self.busy:
+			return
+		selected = self.tree.selection()
+		if len(selected) != 1:
+			messagebox.showerror(t("dlg.error"), t("msg.zip_select"), parent=self.root)
+			return
+		repo = selected[0]
+		try:
+			items = []
+			for path in sorted(patches, key=os.path.basename):
+				with open(path, "rb") as f:
+					items.append((os.path.basename(path), f.read()))
+			if len(items) > 1:
+				try:
+					apply, revert, _files = repos.check_patch(repo, items[-1][1])
+					if revert and not apply:
+						items.reverse()
+				except RuntimeError:
+					pass                                    # reported below, in order
+		except OSError as exc:
+			self._patch_error("patch", exc)
+			return
+		for patch_name, data in items:
+			if not self._patch(repo, patch_name, data):
+				break                                       # the rest of a series depends on this one
+
+	def _patch(self, repo, patch_name, data):
+		"""
+		Apply or revert one patch after asking, and offer the way back in the log.
+		@param repo repository folder
+		@param patch_name file name of the patch
+		@param data content of the patch, kept for the link in the log
+		@return True if the repository was changed
+		"""
+		if self.busy:
+			return False
+		name = os.path.basename(repo)
+		try:
+			apply, revert, files = repos.check_patch(repo, data)
+			shown = "\n".join(files[:15]) + ("\n..." if len(files) > 15 else "")
+			key = "msg.patch_both" if apply and revert else "msg.patch_apply" if apply else "msg.patch_revert"
+			ask = messagebox.askyesnocancel if apply and revert else messagebox.askyesno
+			answer = ask(APP_NAME, t(key, name=name, patch=patch_name, count=len(files), list=shown), parent=self.root)
+			if answer is None or (not answer and not (apply and revert)):
+				return False
+			reverse = not answer if apply and revert else revert
+			repos.apply_patch(repo, data, reverse)
+		except (OSError, RuntimeError) as exc:
+			self._patch_error(patch_name, exc)
+			return False
+		done = t("msg.patch_reverted" if reverse else "msg.patch_applied", count=len(files), patch=patch_name)
+		self.log_line("info", "%s: %s  " % (name, done), repo=repo,
+					  label=t("btn.patch_again" if reverse else "btn.patch_revert"),
+					  command=lambda: self._patch(repo, patch_name, data))
+		self.refresh()
+		return True
+
+	def _patch_error(self, patch_name, exc):
+		"""
+		@param patch_name file name of the patch
+		@param exc what went wrong
+		"""
+		write_error_log(traceback.format_exc())
+		self.log_line("error", "%s: %s" % (patch_name, exc))
+		messagebox.showerror(t("dlg.error"), "%s: %s" % (patch_name, exc), parent=self.root)
 
 	def apply_zips(self, archives):
 		"""

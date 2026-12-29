@@ -134,5 +134,13 @@
   "btn.sign_in": "サインイン",
   "btn.help": "キーのページを開く",
   "msg.waiting": "ブラウザーで許可してください...",
-  "msg.need_key": "先にキーを入力してください (Googleはシークレットも必要)。"
+  "msg.need_key": "先にキーを入力してください (Googleはシークレットも必要)。",
+  "action.repo.patch": "パッチを適用／取り消し...",
+  "msg.patch_apply": "{patch} を {name} に適用しますか？\n\n{count} 件:\n{list}",
+  "msg.patch_revert": "{patch} は {name} に適用済みです。取り消しますか？\n\n{count} 件:\n{list}",
+  "msg.patch_both": "{patch} は {name} への適用も取り消しも可能です。\n\nはい: 適用\nいいえ: 取り消し\n\n{count} 件:\n{list}",
+  "msg.patch_applied": "{patch} を適用しました（{count} 件）",
+  "msg.patch_reverted": "{patch} を取り消しました（{count} 件）",
+  "btn.patch_revert": "取り消す",
+  "btn.patch_again": "再適用"
 }

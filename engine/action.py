@@ -8,6 +8,7 @@ ACTIONS = (
 	("repo.gui", "Ctrl+G"),
 	("repo.chloe", "Ctrl+E"),
 	("repo.folder", "Ctrl+Shift+O"),
+	("repo.patch", ""),
 	("view.refresh", "F5"),
 	("app.settings", "Ctrl+Alt+S"),
 	("app.open_appfolder", ""),
