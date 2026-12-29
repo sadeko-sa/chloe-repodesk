@@ -8,7 +8,7 @@ from . import userdata
 from .action import DEFAULT_HOTKEYS
 
 DEFAULTS = {"language": "", "theme": "", "geometry": "1180x520", "zoomed": False, "split_h": 0, "split_v": 0, "log_height": 0,
-			"column_width": {}, "hotkey": {}, "settings_tab": 0, "icon_size": 32,
+			"column_width": {}, "hidden_column": [], "hotkey": {}, "settings_tab": 0, "icon_size": 32,
 			"input": [], "backup": "", "chloe_git": "",
 			"backup_git": False, "cloud": "", "dock": {}}
 

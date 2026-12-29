@@ -52,11 +52,12 @@ def build_dock(app):
 		app.root.after(100, drain)
 
 	drain()
-	dock = Dock(app.panes, app.cfg["dock"], on_change=app._save,
+	dock = Dock(app.columns, app.cfg["dock"], on_change=app._save,
 				on_error=lambda title, exc, _trace: app.log_line("error", "%s: %s" % (title, exc)))
 	found = discover(os.path.join(userdata.userdata_dir(), "script"))
 	for script in found:
 		if script.error:
 			app.log_line("error", "%s: %s" % (script.name, script.error))
-	dock.set_panels(script_panels(found, lambda s, frame: RepoContext(app, s, frame)))
+	panels = script_panels(found, lambda s, frame: RepoContext(app, s, frame))
+	dock.set_panels([p + (False,) for p in panels])          # False: no close button
 	return dock

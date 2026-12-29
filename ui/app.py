@@ -109,10 +109,12 @@ class App:
 		buttons = bar.winfo_children()              # without the status text added below
 		root.after_idle(lambda: root.minsize(max(640, sum(w.winfo_reqwidth() for w in buttons) + 5 * 4 + 12 + 16), 360))
 		ttk.Label(bar, textvariable=self.status, anchor="w").pack(side="left", fill="x", expand=True)
-		outer = ttk.PanedWindow(root, orient="vertical")        # repositories above, log below
-		outer.pack(fill="both", expand=True, padx=8, pady=(8, 4))
+		columns = ttk.PanedWindow(root, orient="horizontal")    # list and log left, script panels right
+		columns.pack(fill="both", expand=True, padx=8, pady=(8, 4))
+		outer = ttk.PanedWindow(columns, orient="vertical")     # repositories above, log below
+		columns.add(outer, weight=1)
 		panes = ttk.PanedWindow(outer, orient="horizontal")
-		self.outer, self.panes = outer, panes
+		self.columns, self.outer, self.panes = columns, outer, panes
 		outer.add(panes, weight=3)
 		outer.add(self._log_view(outer), weight=0)    # resizing the window keeps the log height
 		box, side = ttk.Frame(panes), ttk.Frame(panes, padding=(8, 0, 0, 0), width=300)
@@ -145,6 +147,7 @@ class App:
 		for column, width in COLUMNS:
 			self.tree.heading(column, text=t("col." + column), anchor="w")
 			self.tree.column(column, width=width, stretch=column == "path")
+		self._show_columns()
 		scroll = ttk.Scrollbar(box, orient="vertical", command=self.tree.yview)
 		self.tree.configure(yscrollcommand=scroll.set)
 		scroll.pack(side="right", fill="y")
@@ -252,9 +255,10 @@ class App:
 
 		def show():
 			self.root.update()                          # the window has its final size now
+			self.dock.fit()
+			self.root.update_idletasks()                # the dock changes the width of the list
 			if self.cfg["split_h"] > 0:
 				self.panes.sashpos(0, self.cfg["split_h"])
-			self.dock.fit()
 			height = self.cfg["log_height"]
 			if height > 0 and self.outer.winfo_height() > height:
 				self.outer.sashpos(0, self.outer.winfo_height() - height)
@@ -272,12 +276,46 @@ class App:
 		self.cfg["backup_git"] = self.git_var.get()
 		self._save()
 
+	def _show_columns(self):
+		"""
+		Show the columns that are not hidden.
+		"""
+		self.tree.configure(displaycolumns=[c for c, _w in COLUMNS if c not in self.cfg["hidden_column"]])
+
+	def _toggle_column(self, column):
+		"""
+		@param column id of the column to hide or show
+		"""
+		hidden = self.cfg["hidden_column"]
+		hidden.remove(column) if column in hidden else hidden.append(column)
+		self._show_columns()
+		self._save()
+
+	def _column_menu(self, event):
+		"""
+		Show a menu with a check mark per column; the name column cannot be hidden.
+		@param event mouse button event on a column heading
+		"""
+		self.popup = tk.Menu(self.root, tearoff=0)
+		for column in ["name"] + [c for c, _w in COLUMNS]:
+			shown = tk.BooleanVar(self.popup, value=column not in self.cfg["hidden_column"])
+			self.popup.add_checkbutton(label=t("col." + column), variable=shown,
+									   state="disabled" if column == "name" else "normal",
+									   command=lambda c=column, keep=shown: self._toggle_column(c))
+		try:
+			self.popup.tk_popup(event.x_root, event.y_root)
+		finally:
+			self.popup.grab_release()
+
 	def _popup(self, event):
 		"""
 		Show the menu of the repository under the mouse.
 		A row outside the selection becomes the selection. A selected row keeps the whole selection.
 		@param event mouse button event of the list
 		"""
+		if self.tree.identify_region(event.x, event.y) == "heading":
+			self._column_menu(event)
+			return
 		row = self.tree.identify_row(event.y)
 		if not row:
 			return
