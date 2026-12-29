@@ -15,6 +15,7 @@ from tkinter import filedialog, messagebox, ttk
 
 from tkinterdnd2 import DND_FILES, TkinterDnD
 
+from chloe_ui.dock import panel_menu
 from chloe_ui import (apply_theme, hotkey, list_languages, list_themes, resolve_color, resolve_theme, set_icon,
 					  set_language, set_theme, t)
 import appcloud
@@ -23,6 +24,7 @@ from engine.action import DEFAULT_HOTKEYS
 from engine.config import save_config
 from ui.common import ASSET_DIR, IS_MAC, IS_WIN, open_path, write_error_log
 from ui.cache_dialog import CacheSettingsDialog
+from engine.script import build_dock
 from ui.dialog import AboutDialog
 
 COLUMNS = (("changed", 90), ("since", 90), ("tag", 90), ("time", 140), ("path", 300))
@@ -80,6 +82,7 @@ class App:
 			"app.open_userdata": lambda: open_path(userdata.userdata_dir()),
 			"app.quit": self.quit}
 		self._build()
+		self.dock = build_dock(self)
 		self._menus()
 		self._bind_hotkeys()
 		self._restore_window()
@@ -250,6 +253,7 @@ class App:
 			self.root.update()                          # the window has its final size now
 			if self.cfg["split_h"] > 0:
 				self.panes.sashpos(0, self.cfg["split_h"])
+			self.dock.fit()
 			height = self.cfg["log_height"]
 			if height > 0 and self.outer.winfo_height() > height:
 				self.outer.sashpos(0, self.outer.winfo_height() - height)
@@ -432,6 +436,7 @@ class App:
 				sub.add_radiobutton(label=name, variable=var, value=code,
 									command=lambda k=key, c=code: self.choose(k, c))
 		items(settings, "app.settings")
+		bar.add_cascade(label=t("menu.panel"), menu=panel_menu(bar, lambda: self.dock))
 		help_menu = menu(bar, "menu.help")
 		items(help_menu, "app.open_appfolder", "app.open_userdata")
 		help_menu.add_command(label=t("menu.about_item"), command=lambda: AboutDialog(self))
@@ -869,6 +874,7 @@ class App:
 		if self.outer.winfo_height() > 1:
 			self.cfg["log_height"] = self.outer.winfo_height() - self.outer.sashpos(0)
 		self.cfg["column_width"] = {c: self.tree.column(c, "width") for c in ["#0"] + [c for c, _w in COLUMNS]}
+		self.dock.save()
 		self._save()
 		self.root.destroy()
 

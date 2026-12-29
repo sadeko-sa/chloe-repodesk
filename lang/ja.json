@@ -142,5 +142,8 @@
   "msg.patch_applied": "{patch} を適用しました（{count} 件）",
   "msg.patch_reverted": "{patch} を取り消しました（{count} 件）",
   "btn.patch_revert": "取り消す",
-  "btn.patch_again": "再適用"
+  "btn.patch_again": "再適用",
+  "menu.panel": "パネル",
+  "dock.up": "上へ移動",
+  "dock.down": "下へ移動"
 }

@@ -142,5 +142,8 @@
   "msg.patch_applied": "{patch} applied ({count} files)",
   "msg.patch_reverted": "{patch} reverted ({count} files)",
   "btn.patch_revert": "Revert",
-  "btn.patch_again": "Apply again"
+  "btn.patch_again": "Apply again",
+  "menu.panel": "Panel",
+  "dock.up": "Move up",
+  "dock.down": "Move down"
 }
