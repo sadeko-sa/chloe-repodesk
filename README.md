@@ -41,4 +41,3 @@ Lists every git repository in your folders and backs them up. Python 3.8+, Tkint
 * **Scripts**: drop a `.py` panel script on the window. After a confirmation it is copied to `script/` in the user\n  data folder and the panels are reloaded.\n* **Scan cache**: the list of the last scan is shown at start, with its age. Folders are scanned again only on F5
   or when the folder list changes. Applying or backing up updates just the rows concerned.
 * **Restore**: `git clone repo.bundle myrepo`, then unzip `files.zip` over it.
-* Git GUI, Chloe Git (asks for `chloe_git.py` once) and open folder work on the selected rows.
