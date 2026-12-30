@@ -12,6 +12,7 @@
 
 Lists every git repository in your folders and backs them up. Python 3.8+, Tkinter, git.
 
+# Install and run
     python -m pip install -r requirements.txt
     python chloe_repodesk.py
 
