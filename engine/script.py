@@ -4,8 +4,18 @@ import os
 import queue
 
 from chloe_ui.dock import Dock, script_panels
-from chloe_ui.script import Context, discover
+from chloe_ui.script import Context, discover, install_script
 from engine import userdata
+
+
+def script_dir():
+	"""@return the folder of the user scripts (it may not exist yet)"""
+	return os.path.join(userdata.userdata_dir(), "script")
+
+
+def install(path):
+	"""@return the installed Script. @raise ValueError, OSError"""
+	return install_script(path, script_dir(), panel_only=True)
 
 
 class RepoContext(Context):
@@ -54,10 +64,20 @@ def build_dock(app):
 	drain()
 	dock = Dock(app.columns, app.cfg["dock"], on_change=app._save,
 				on_error=lambda title, exc, _trace: app.log_line("error", "%s: %s" % (title, exc)))
-	found = discover(os.path.join(userdata.userdata_dir(), "script"))
+	load_panels(app, dock)
+	return dock
+
+
+def load_panels(app, dock):
+	"""
+	Fill the dock with the panels of the scripts, built anew.
+	@param app  the App
+	@param dock its Dock
+	"""
+	found = discover(script_dir())
 	for script in found:
 		if script.error:
 			app.log_line("error", "%s: %s" % (script.name, script.error))
 	panels = script_panels(found, lambda s, frame: RepoContext(app, s, frame))
+	dock.set_panels([])                                      # drop the old ones, a panel without close is kept else
 	dock.set_panels([p + (False,) for p in panels])          # False: no close button
-	return dock

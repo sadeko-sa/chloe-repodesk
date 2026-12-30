@@ -23,7 +23,7 @@ from engine.action import DEFAULT_HOTKEYS
 from engine.config import save_config
 from ui.common import ASSET_DIR, IS_MAC, IS_WIN, open_path, write_error_log
 from ui.cache_dialog import CacheSettingsDialog
-from engine.script import build_dock
+from engine.script import build_dock, install, load_panels, script_dir
 from ui.dialog import AboutDialog
 from ui.drop_dialog import DropDialog
 
@@ -81,6 +81,7 @@ class App:
 			"app.settings": lambda: CacheSettingsDialog(self),
 			"app.open_appfolder": lambda: open_path(os.path.dirname(ASSET_DIR)),
 			"app.open_userdata": lambda: open_path(userdata.userdata_dir()),
+			"app.restart": self.restart,
 			"app.quit": self.quit}
 		self._build()
 		self.dock = build_dock(self)
@@ -463,7 +464,7 @@ class App:
 		file = menu(bar, "menu.file")
 		items(file, "repo.add", "view.refresh", "backup.selected", "backup.all", "backup.zip")
 		file.add_separator()
-		items(file, "app.quit")
+		items(file, "app.restart", "app.quit")
 		items(menu(bar, "menu.repo"), "repo.gui", "repo.chloe", "repo.folder", "repo.patch")
 		settings = menu(bar, "menu.settings_menu")
 		for key, choices, current in (("theme", list_themes(), resolve_theme(self.cfg["theme"])),
@@ -738,12 +739,47 @@ class App:
 
 	def _drop(self, event):
 		"""
-		Preview dropped zips and patches after the drag has ended, so that the source program does not wait.
+		Install dropped scripts and preview dropped zips and patches after the drag has ended, so that the source program does not wait.
 		@param event drop event with the file names
 		@return the drop action
 		"""
-		self.root.after_idle(self.preview, list(self.root.tk.splitlist(event.data)))
+		self.root.after_idle(self.dropped, list(self.root.tk.splitlist(event.data)))
 		return event.action
+
+	def dropped(self, files):
+		"""
+		Sort dropped files: .py files are scripts, the rest goes to the preview.
+		@param files dropped files
+		"""
+		scripts = [f for f in files if f.lower().endswith(".py")]
+		if scripts:
+			self.install_scripts(scripts)
+		others = [f for f in files if f not in scripts]
+		if others:
+			self.preview(others)
+
+	def install_scripts(self, files):
+		"""
+		Ask for each script, copy it to the script folder and reload the panels.
+		@param files .py files
+		"""
+		done = False
+		for file in files:
+			name = os.path.basename(file)
+			target = os.path.join(script_dir(), name)
+			replaces = os.path.exists(target) and not os.path.samefile(file, target)
+			text = t("msg.script_replace" if replaces else "msg.script_install", name=name)
+			if not messagebox.askyesno(APP_NAME, text, default="no", parent=self.root):
+				continue
+			try:
+				install(file)
+			except (OSError, ValueError) as exc:
+				self.log_line("error", "%s: %s" % (name, exc))
+				continue
+			self.log_line("info", t("msg.script_installed", name=name))
+			done = True
+		if done:
+			load_panels(self, self.dock)
 
 	def pick_patches(self):
 		"""
@@ -916,8 +952,14 @@ class App:
 		Restart the program if the user agrees.
 		"""
 		if messagebox.askyesno(APP_NAME, t("msg.restart"), parent=self.root):
-			self.quit()
-			subprocess.Popen([sys.executable, os.path.abspath(sys.argv[0])], close_fds=True)
+			self.restart()
+
+	def restart(self):
+		"""
+		Quit and start the program again.
+		"""
+		self.quit()
+		subprocess.Popen([sys.executable, os.path.abspath(sys.argv[0])], close_fds=True)
 
 	def _callback_error(self, kind, value, tb):
 		"""

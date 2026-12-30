@@ -13,6 +13,7 @@ ACTIONS = (
 	("app.settings", "Ctrl+Alt+S"),
 	("app.open_appfolder", ""),
 	("app.open_userdata", "Ctrl+Shift+U"),
+	("app.restart", "Ctrl+Alt+Shift+R"),
 	("app.quit", "Ctrl+W"),
 )
 DEFAULT_HOTKEYS = dict(ACTIONS)
