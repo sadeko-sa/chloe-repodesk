@@ -1,12 +1,24 @@
-<img width="1250" height="709" alt="sdfsdfsdfsdfsdf" src="https://github.com/user-attachments/assets/63fe90f3-4874-4389-9dbd-911350924a39" />
+<p align="center">
+  <img width="48" height="48" alt="icon_48" src="https://github.com/user-attachments/assets/01a3a12a-6af3-4613-a42c-3f36d5c32578" />
+</p>
+<h1 align="center">Chloe RepoDesk</h1>
 
-# Chloe RepoDesk
+<p align="center">
+    <a href="LICENSE">
+        <img src="https://img.shields.io/github/license/sadeko-sa/chloe-repodesk" alt="License">
+    </a>
+    <img src="https://img.shields.io/badge/python-%3E%3D3.8-34D058" alt="Python 3.8+">
+</p>
 
 Lists every git repository in your folders and backs them up. Python 3.8+, Tkinter, git.
 
     python -m pip install -r requirements.txt
     python chloe_repodesk.py
 
+# Screenshot
+<img width="1250" height="709" alt="sdfsdfsdfsdfsdf" src="https://github.com/user-attachments/assets/63fe90f3-4874-4389-9dbd-911350924a39" />
+
+# Usage
 * **Add folder** (Ctrl+O) or Settings > General: the folders to scan (4 levels deep).
 * The list is sorted by name and shows uncommitted files, commits since the last tag, latest tag,
   last backup. A repository's icon is shown if it has `icon*.png` in `asset/`, `assets/`, `icons/` or its top folder.
