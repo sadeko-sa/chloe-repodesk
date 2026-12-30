@@ -1,3 +1,4 @@
+<img width="1250" height="709" alt="sdfsdfsdfsdfsdf" src="https://github.com/user-attachments/assets/63fe90f3-4874-4389-9dbd-911350924a39" />
 # Chloe RepoDesk
 Lists every git repository in your folders and backs them up. Python 3.8+, Tkinter, git.
 
